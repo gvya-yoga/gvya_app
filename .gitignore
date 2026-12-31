@@ -1,0 +1,60 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment & Secrets (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+service-account*.json
+firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
+
+# Node / TypeScript / Next.js / NestJS
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Playwright & Jest
+test-results/
+playwright-report/
+blob-report/
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+apps/customer-app/build/
+apps/customer-app/.flutter-plugins*
+apps/customer-app/ios/Pods/
+apps/customer-app/android/.gradle/
+apps/customer-app/android/local.properties
+apps/customer-app/android/key.properties
+
+# Prisma
+services/api/prisma/*.db
+services/api/prisma/*.db-journal
+
+# Local infrastructure volumes & temp
+infrastructure/data/
+*.log
+tmp/
