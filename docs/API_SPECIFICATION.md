@@ -128,15 +128,31 @@
 | `GET` | `/admin/payments/webhooks` | `ADMIN` | Inspect webhook ingestion log & failures |
 | `POST` | `/admin/payments/orders/:id/refunds` | `ADMIN` | Initiate Razorpay refund (audited, `Idempotency-Key` required) |
 
-### 3.8 `live-classes`
+### 3.8 `live-classes` & `recordings` (Phase 7)
 | Method | Path | Roles | Description |
 | --- | --- | --- | --- |
-| `POST` | `/live-classes/sessions/:sessionId/token` | `CUSTOMER` (booked), `INSTRUCTOR` (assigned), `ADMIN` | Issue short-lived Jitsi room JWT (only within allowed join window) |
+| `GET` | `/live-classes/provider-status` | Any | Check whether Jitsi deployment and webhook secret are configured (no secrets exposed) |
+| `GET` | `/live-classes/sessions` | Any | List upcoming and live online sessions with viewer booking status, join window, and eligibility |
+| `GET` | `/live-classes/sessions/:sessionId` | Any | Get online session details, room status, and eligibility |
+| `GET` | `/live-classes/sessions/:sessionId/status` | Any | Live room lifecycle status and active participant count |
+| `POST` | `/live-classes/sessions/:sessionId/token` | `CUSTOMER` (booked) | Issue short-lived non-moderator Jitsi room JWT (fails closed `503` if Jitsi unconfigured) |
+| `POST` | `/live-classes/sessions/:sessionId/events` | Booked `CUSTOMER` / host | Record idempotent client-reported `JOINED`/`LEFT`/`REJOINED` event (advisory) |
+| `GET` | `/instructor/live-classes/sessions` | `INSTRUCTOR`, `ADMIN` | List assigned online sessions (all for `ADMIN`) |
+| `POST` | `/instructor/live-classes/sessions/:sessionId/host-token` | `INSTRUCTOR` (own), `ADMIN` | Open room and issue short-lived moderator Jitsi JWT |
+| `POST` | `/instructor/live-classes/sessions/:sessionId/end` | `INSTRUCTOR` (own), `ADMIN` | End live class and close open participant intervals |
+| `PATCH` | `/instructor/live-classes/sessions/:sessionId/settings` | `INSTRUCTOR` (own), `ADMIN` | Update room recording flag & consent notice |
+| `GET` | `/instructor/live-classes/sessions/:sessionId/participants` | `INSTRUCTOR` (own), `ADMIN` | Deduplicated participant & attendance summary (minimal PII) |
+| `POST` | `/live-classes/webhooks/jitsi` | Webhook (HMAC) | Raw-body signed Jitsi webhook ingestion (`X-Jitsi-Signature`) |
+| `GET` | `/recordings` | Any | List authorized recordings (no raw storage keys or permanent URLs) |
+| `GET` | `/recordings/:id` | Entitled role | Recording metadata and playback availability |
+| `POST` | `/recordings/:id/playback-url` | Entitled role | Short-lived pre-signed GET playback URL (logged in `recording_access_logs`) |
+| `POST` | `/instructor/recordings` | `INSTRUCTOR` (own), `ADMIN` | Create recording metadata entry |
+| `PATCH` | `/instructor/recordings/:id/status` | `INSTRUCTOR` (own), `ADMIN` | Update processing status (queues notification logs when `READY`) |
 
 ### 3.9 `storage`
 | Method | Path | Roles | Description |
 | --- | --- | --- | --- |
-| `POST` | `/storage/presign-upload` | `ADMIN` (or authorized `INSTRUCTOR`) | Generate short-lived pre-signed PUT URL after MIME/size validation |
+| `POST` | `/storage/presign-upload` | `INSTRUCTOR` (own), `ADMIN` | Generate short-lived pre-signed PUT URL after MIME/size validation (server-generated key) |
 | `GET` | `/storage/objects/:id/download-url` | Authorized role | Generate short-lived pre-signed GET URL after ownership/entitlement check |
 
 ### 3.10 `notifications` & `admin`

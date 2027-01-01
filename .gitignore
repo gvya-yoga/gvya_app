@@ -17,6 +17,8 @@ Thumbs.db
 *.keystore
 service-account*.json
 firebase-adminsdk*.json
+credentials*.json
+secrets/
 google-services.json
 GoogleService-Info.plist
 
@@ -50,9 +52,14 @@ apps/customer-app/android/.gradle/
 apps/customer-app/android/local.properties
 apps/customer-app/android/key.properties
 
-# Prisma
+# Prisma & local database backups
 services/api/prisma/*.db
 services/api/prisma/*.db-journal
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+*.bak
 
 # Local infrastructure volumes & temp
 infrastructure/data/

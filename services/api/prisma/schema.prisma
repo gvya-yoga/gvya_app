@@ -1,0 +1,820 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum UserRole {
+  CUSTOMER
+  INSTRUCTOR
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+
+  @@map("user_status")
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+
+  @@map("device_platform")
+}
+
+enum WeekStartDay {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+
+  @@map("week_start_day")
+}
+
+enum MembershipStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+  CANCELLED
+
+  @@map("membership_status")
+}
+
+enum CreditLedgerReason {
+  PLAN_GRANT
+  BOOKING_DEBIT
+  CANCEL_RESTORE
+  EXPIRED
+  ADMIN_ADJUSTMENT
+
+  @@map("credit_ledger_reason")
+}
+
+enum ClassMode {
+  ONLINE
+  OFFLINE
+
+  @@map("class_mode")
+}
+
+enum ClassLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  OPEN
+
+  @@map("class_level")
+}
+
+enum ClassSessionStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+
+  @@map("class_session_status")
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED_BY_CUSTOMER
+  CANCELLED_BY_ACADEMY
+  ATTENDED
+  NO_SHOW
+
+  @@map("booking_status")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+
+  @@map("attendance_status")
+}
+
+enum AttendanceSource {
+  INSTRUCTOR_MANUAL
+  ADMIN_OVERRIDE
+  LIVE_JOIN_EVENT
+
+  @@map("attendance_source")
+}
+
+enum LiveRoomStatus {
+  SCHEDULED
+  OPEN
+  ENDED
+  CLOSED
+  CANCELLED
+
+  @@map("live_room_status")
+}
+
+enum LiveEventSource {
+  JITSI_WEBHOOK
+  INSTRUCTOR_ACTION
+  CLIENT_REPORTED
+
+  @@map("live_event_source")
+}
+
+enum LiveRoomEventType {
+  ROOM_CREATED
+  ROOM_OPENED
+  TOKEN_ISSUED
+  PARTICIPANT_JOINED
+  PARTICIPANT_LEFT
+  PARTICIPANT_REJOINED
+  ROOM_ENDED
+  ROOM_DESTROYED
+  ROOM_CANCELLED
+  RECORDING_UPLOADED
+
+  @@map("live_room_event_type")
+}
+
+enum RecordingStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+  EXPIRED
+  DELETED
+
+  @@map("recording_status")
+}
+
+enum RecordingAccessScope {
+  BOOKED_CUSTOMERS_ONLY
+  ACTIVE_MEMBERS
+  INSTRUCTOR_ADMIN_ONLY
+
+  @@map("recording_access_scope")
+}
+
+enum PaymentOrderStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  EXPIRED
+  PARTIALLY_REFUNDED
+  REFUNDED
+
+  @@map("payment_order_status")
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+
+  @@map("webhook_processing_status")
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSED
+  FAILED
+
+  @@map("refund_status")
+}
+
+enum NotificationChannel {
+  FCM
+
+  @@map("notification_channel")
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+
+  @@map("notification_status")
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  UNPUBLISHED
+
+  @@map("announcement_status")
+}
+
+enum AnnouncementAudience {
+  ALL_CUSTOMERS
+  ACTIVE_MEMBERS
+  INSTRUCTORS
+  ALL_USERS
+
+  @@map("announcement_audience")
+}
+
+enum StorageVisibility {
+  PRIVATE
+
+  @@map("storage_visibility")
+}
+
+// ============================================================================
+// Academy Configuration
+// ============================================================================
+
+model AcademyConfig {
+  id                         String       @id @default(uuid()) @db.Uuid
+  singletonKey               String       @unique @default("DEFAULT") @map("singleton_key") @db.VarChar(32)
+  academyName                String       @default("Guinness Vijay Yoga Academy") @map("academy_name") @db.VarChar(180)
+  // TBD-01: Must be confirmed by GVYA (configurable IANA timezone + week start day)
+  timezone                   String       @db.VarChar(64)
+  weekStartDay               WeekStartDay @default(MONDAY) @map("week_start_day")
+  // BR-001: Max 3 counted bookings per customer per academy week
+  maxBookingsPerWeek         Int          @default(3) @map("max_bookings_per_week")
+  // TBD-06: Optional booking windows (null = not enforced until confirmed)
+  bookingOpenDaysAhead       Int?         @map("booking_open_days_ahead")
+  bookingCloseMinutesBefore  Int?         @map("booking_close_minutes_before")
+  // TBD-04: Optional cancellation cutoff (null = pending GVYA confirmation)
+  cancelFreeCutoffMinutes    Int?         @map("cancel_free_cutoff_minutes")
+  // TBD-08: Optional Jitsi join window
+  jitsiJoinOpenMinutesBefore Int?         @map("jitsi_join_open_minutes_before")
+  jitsiJoinCloseMinutesAfter Int?         @map("jitsi_join_close_minutes_after")
+  updatedByUserId            String?      @map("updated_by_user_id") @db.Uuid
+  updatedBy                  User?        @relation("AcademyConfigUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAtUtc               DateTime     @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc               DateTime     @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  @@map("academy_configs")
+}
+
+// ============================================================================
+// Users, Roles, Instructors & Device Tokens
+// ============================================================================
+
+model User {
+  id                       String     @id @default(uuid()) @db.Uuid
+  externalAuthId           String     @unique @map("external_auth_id") @db.VarChar(128)
+  email                    String?    @unique @db.VarChar(255)
+  emailVerified            Boolean    @default(false) @map("email_verified")
+  phone                    String?    @db.VarChar(32)
+  fullName                 String     @map("full_name") @db.VarChar(200)
+  role                     UserRole   @default(CUSTOMER)
+  status                   UserStatus @default(ACTIVE)
+  preferredDisplayTimezone String?    @map("preferred_display_timezone") @db.VarChar(64)
+  deletedAtUtc             DateTime?  @map("deleted_at_utc") @db.Timestamptz(6)
+  createdAtUtc             DateTime   @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc             DateTime   @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  instructorProfile      InstructorProfile?
+  deviceTokens           DeviceToken[]
+  memberships            UserMembership[]
+  creditLedgerEntries    MembershipCreditLedger[] @relation("CreditLedgerCreatedBy")
+  instructedSessions     ClassSession[]           @relation("SessionInstructor")
+  hostedLiveRooms        LiveRoom[]               @relation("LiveRoomHost")
+  liveParticipantSessions LiveParticipantSession[]
+  liveRoomEvents         LiveRoomEvent[]
+  recordingsCreated      ClassRecording[]         @relation("RecordingCreatedBy")
+  recordingAccessLogs    RecordingAccessLog[]
+  bookings               Booking[]                @relation("BookingUser")
+  cancelledBookings      Booking[]                @relation("BookingCancelledBy")
+  attendancesMarked      Attendance[]             @relation("AttendanceMarkedBy")
+  paymentOrders          PaymentOrder[]
+  refundsRequested       Refund[]                 @relation("RefundRequestedBy")
+  notificationLogs       NotificationLog[]
+  storageObjects         StorageObject[]          @relation("StorageOwner")
+  auditEvents            AuditEvent[]             @relation("AuditActor")
+  idempotencyKeys        IdempotencyKey[]
+  updatedAcademyConfigs  AcademyConfig[]          @relation("AcademyConfigUpdatedBy")
+  announcementsCreated   Announcement[]           @relation("AnnouncementCreatedBy")
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model InstructorProfile {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  bio          String?  @db.Text
+  specialties  String[] @default([])
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAtUtc DateTime @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc DateTime @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  @@map("instructors")
+}
+
+model DeviceToken {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fcmToken     String         @unique @map("fcm_token") @db.Text
+  platform     DevicePlatform
+  lastSeenAtUtc DateTime      @default(now()) @map("last_seen_at_utc") @db.Timestamptz(6)
+  createdAtUtc DateTime       @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+// ============================================================================
+// Memberships & Append-Only Credit Ledger
+// ============================================================================
+
+model MembershipPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique @db.VarChar(64)
+  name         String   @db.VarChar(150)
+  description  String?  @db.Text
+  durationDays Int      @map("duration_days")
+  // TBD-02: null = unlimited within weekly 3-session cap
+  totalCredits Int?     @map("total_credits")
+  // Integer minor units (e.g. paise for INR). Never floating point.
+  priceMinor   Int      @map("price_minor")
+  currency     String   @default("INR") @db.Char(3)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAtUtc DateTime @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc DateTime @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  memberships   UserMembership[]
+  paymentOrders PaymentOrder[]
+
+  @@index([isActive])
+  @@map("membership_plans")
+}
+
+model UserMembership {
+  id                   String           @id @default(uuid()) @db.Uuid
+  userId               String           @map("user_id") @db.Uuid
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  planId               String           @map("plan_id") @db.Uuid
+  plan                 MembershipPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+  sourcePaymentOrderId String?          @unique @map("source_payment_order_id") @db.Uuid
+  sourcePaymentOrder   PaymentOrder?    @relation("MembershipSourcePayment", fields: [sourcePaymentOrderId], references: [id], onDelete: Restrict)
+  status               MembershipStatus @default(PENDING_PAYMENT)
+  validFromUtc         DateTime         @map("valid_from_utc") @db.Timestamptz(6)
+  validToUtc           DateTime         @map("valid_to_utc") @db.Timestamptz(6)
+  createdAtUtc         DateTime         @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc         DateTime         @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  creditLedger MembershipCreditLedger[]
+  bookings     Booking[]
+
+  @@index([userId, status, validToUtc])
+  @@map("user_memberships")
+}
+
+model MembershipCreditLedger {
+  id               String             @id @default(uuid()) @db.Uuid
+  userMembershipId String             @map("user_membership_id") @db.Uuid
+  userMembership   UserMembership     @relation(fields: [userMembershipId], references: [id], onDelete: Restrict)
+  bookingId        String?            @map("booking_id") @db.Uuid
+  booking          Booking?           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  delta            Int
+  reason           CreditLedgerReason
+  note             String?            @db.Text
+  createdByUserId  String?            @map("created_by_user_id") @db.Uuid
+  createdBy        User?              @relation("CreditLedgerCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAtUtc     DateTime           @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([userMembershipId, createdAtUtc])
+  @@index([bookingId])
+  @@map("membership_credit_ledger")
+}
+
+// ============================================================================
+// Classes, Sessions & Live Rooms
+// ============================================================================
+
+model ClassTemplate {
+  id                     String     @id @default(uuid()) @db.Uuid
+  title                  String     @db.VarChar(180)
+  description            String?    @db.Text
+  category               String?    @db.VarChar(80)
+  level                  ClassLevel @default(OPEN)
+  defaultMode            ClassMode  @default(ONLINE) @map("default_mode")
+  defaultDurationMinutes Int        @map("default_duration_minutes")
+  defaultCapacity        Int        @map("default_capacity")
+  isActive               Boolean    @default(true) @map("is_active")
+  createdAtUtc           DateTime   @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc           DateTime   @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  sessions ClassSession[]
+
+  @@index([isActive])
+  @@map("class_templates")
+}
+
+model ClassSession {
+  id                 String             @id @default(uuid()) @db.Uuid
+  templateId         String?            @map("template_id") @db.Uuid
+  template           ClassTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  // Optional per-session overrides so editing a session never mutates its source template
+  // and custom sessions can be scheduled without creating a template first.
+  title              String?            @db.VarChar(180)
+  description        String?            @db.Text
+  category           String?            @db.VarChar(80)
+  level              ClassLevel?
+  instructorId       String             @map("instructor_id") @db.Uuid
+  instructor         User               @relation("SessionInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  mode               ClassMode          @default(ONLINE)
+  locationLabel      String?            @map("location_label") @db.VarChar(180)
+  startsAtUtc        DateTime           @map("starts_at_utc") @db.Timestamptz(6)
+  endsAtUtc          DateTime           @map("ends_at_utc") @db.Timestamptz(6)
+  capacity           Int
+  status             ClassSessionStatus @default(DRAFT)
+  cancellationReason String?            @map("cancellation_reason") @db.Text
+  createdAtUtc       DateTime           @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc       DateTime           @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  bookings       Booking[]
+  liveRoom       LiveRoom?
+  recordings     ClassRecording[]
+  storageObjects StorageObject[]
+
+  @@index([status, startsAtUtc])
+  @@index([instructorId, startsAtUtc])
+  @@map("class_sessions")
+}
+
+model LiveRoom {
+  id                     String         @id @default(uuid()) @db.Uuid
+  sessionId              String         @unique @map("session_id") @db.Uuid
+  session                ClassSession   @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  provider               String         @default("JITSI") @db.VarChar(32)
+  roomSlug               String         @unique @map("room_slug") @db.VarChar(128)
+  status                 LiveRoomStatus @default(SCHEDULED)
+  hostUserId             String?        @map("host_user_id") @db.Uuid
+  hostUser               User?          @relation("LiveRoomHost", fields: [hostUserId], references: [id], onDelete: SetNull)
+  recordingEnabled       Boolean        @default(false) @map("recording_enabled")
+  recordingConsentNotice String?        @map("recording_consent_notice") @db.Text
+  openedAtUtc            DateTime?      @map("opened_at_utc") @db.Timestamptz(6)
+  endedAtUtc             DateTime?      @map("ended_at_utc") @db.Timestamptz(6)
+  createdAtUtc           DateTime       @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc           DateTime       @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  participantSessions LiveParticipantSession[]
+  events              LiveRoomEvent[]
+  webhookEvents       JaasWebhookEvent[]
+  recordings          ClassRecording[]
+
+  @@index([status])
+  @@map("live_rooms")
+}
+
+model LiveParticipantSession {
+  id              String          @id @default(uuid()) @db.Uuid
+  liveRoomId      String          @map("live_room_id") @db.Uuid
+  liveRoom        LiveRoom        @relation(fields: [liveRoomId], references: [id], onDelete: Restrict)
+  userId          String          @map("user_id") @db.Uuid
+  user            User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  bookingId       String?         @map("booking_id") @db.Uuid
+  booking         Booking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  role            UserRole
+  clientEventId   String?         @map("client_event_id") @db.VarChar(128)
+  source          LiveEventSource @default(CLIENT_REPORTED)
+  joinedAtUtc     DateTime        @map("joined_at_utc") @db.Timestamptz(6)
+  leftAtUtc       DateTime?       @map("left_at_utc") @db.Timestamptz(6)
+  durationSeconds Int?            @map("duration_seconds")
+  createdAtUtc    DateTime        @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([liveRoomId, userId])
+  @@index([liveRoomId, joinedAtUtc])
+  @@index([bookingId])
+  @@map("live_participant_sessions")
+}
+
+model LiveRoomEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  liveRoomId      String            @map("live_room_id") @db.Uuid
+  liveRoom        LiveRoom          @relation(fields: [liveRoomId], references: [id], onDelete: Restrict)
+  userId          String?           @map("user_id") @db.Uuid
+  user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  eventType       LiveRoomEventType @map("event_type")
+  source          LiveEventSource
+  externalEventId String?           @unique @map("external_event_id") @db.VarChar(128)
+  metadataJson    Json              @map("metadata_json") @db.JsonB
+  occurredAtUtc   DateTime          @map("occurred_at_utc") @db.Timestamptz(6)
+  createdAtUtc    DateTime          @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([liveRoomId, occurredAtUtc])
+  @@index([userId, occurredAtUtc])
+  @@map("live_room_events")
+}
+
+model JaasWebhookEvent {
+  id                String                  @id @default(uuid()) @db.Uuid
+  provider          String                  @default("JAAS") @db.VarChar(32)
+  providerEventId   String                  @unique @map("provider_event_id") @db.VarChar(128)
+  eventType         String                  @map("event_type") @db.VarChar(64)
+  fqn               String?                 @db.VarChar(255)
+  roomSlug          String?                 @map("room_slug") @db.VarChar(128)
+  jaasSessionId     String?                 @map("jaas_session_id") @db.VarChar(128)
+  liveRoomId        String?                 @map("live_room_id") @db.Uuid
+  liveRoom          LiveRoom?               @relation(fields: [liveRoomId], references: [id], onDelete: SetNull)
+  authVerified      Boolean                 @map("auth_verified")
+  authMethod        String?                 @map("auth_method") @db.VarChar(64)
+  payloadJson       Json                    @map("payload_json") @db.JsonB
+  processingStatus  WebhookProcessingStatus @default(RECEIVED) @map("processing_status")
+  eventTimestampUtc DateTime?               @map("event_timestamp_utc") @db.Timestamptz(6)
+  errorMessage      String?                 @map("error_message") @db.Text
+  attempts          Int                     @default(1)
+  receivedAtUtc     DateTime                @default(now()) @map("received_at_utc") @db.Timestamptz(6)
+  processedAtUtc    DateTime?               @map("processed_at_utc") @db.Timestamptz(6)
+
+  @@index([processingStatus, receivedAtUtc])
+  @@index([liveRoomId, eventTimestampUtc])
+  @@map("jaas_webhook_events")
+}
+
+model ClassRecording {
+  id                  String               @id @default(uuid()) @db.Uuid
+  sessionId           String               @map("session_id") @db.Uuid
+  session             ClassSession         @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  liveRoomId          String?              @map("live_room_id") @db.Uuid
+  liveRoom            LiveRoom?            @relation(fields: [liveRoomId], references: [id], onDelete: SetNull)
+  storageObjectId     String?              @unique @map("storage_object_id") @db.Uuid
+  storageObject       StorageObject?       @relation(fields: [storageObjectId], references: [id], onDelete: Restrict)
+  externalRecordingId String?              @unique @map("external_recording_id") @db.VarChar(128)
+  title            String               @db.VarChar(200)
+  description      String?              @db.Text
+  status           RecordingStatus      @default(PENDING)
+  accessScope      RecordingAccessScope @default(BOOKED_CUSTOMERS_ONLY) @map("access_scope")
+  durationSeconds  Int?                 @map("duration_seconds")
+  failureReason    String?              @map("failure_reason") @db.Text
+  recordedAtUtc    DateTime?            @map("recorded_at_utc") @db.Timestamptz(6)
+  availableFromUtc DateTime?            @map("available_from_utc") @db.Timestamptz(6)
+  expiresAtUtc     DateTime?            @map("expires_at_utc") @db.Timestamptz(6)
+  retentionDays    Int?                 @map("retention_days")
+  createdByUserId  String?              @map("created_by_user_id") @db.Uuid
+  createdBy        User?                @relation("RecordingCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAtUtc     DateTime             @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc     DateTime             @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  accessLogs RecordingAccessLog[]
+
+  @@index([sessionId, status])
+  @@index([status, availableFromUtc, expiresAtUtc])
+  @@map("class_recordings")
+}
+
+model RecordingAccessLog {
+  id                    String         @id @default(uuid()) @db.Uuid
+  recordingId           String         @map("recording_id") @db.Uuid
+  recording             ClassRecording @relation(fields: [recordingId], references: [id], onDelete: Restrict)
+  userId                String         @map("user_id") @db.Uuid
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  granted               Boolean
+  denyReason            String?        @map("deny_reason") @db.VarChar(128)
+  signedUrlExpiresAtUtc DateTime?      @map("signed_url_expires_at_utc") @db.Timestamptz(6)
+  requestId             String?        @map("request_id") @db.VarChar(128)
+  createdAtUtc          DateTime       @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([recordingId, createdAtUtc])
+  @@index([userId, createdAtUtc])
+  @@map("recording_access_logs")
+}
+
+// ============================================================================
+// Bookings & Attendance (Strictly Separate from Payments)
+// ============================================================================
+
+model Booking {
+  id                         String        @id @default(uuid()) @db.Uuid
+  userId                     String        @map("user_id") @db.Uuid
+  user                       User          @relation("BookingUser", fields: [userId], references: [id], onDelete: Restrict)
+  sessionId                  String        @map("session_id") @db.Uuid
+  session                    ClassSession  @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  userMembershipId           String        @map("user_membership_id") @db.Uuid
+  userMembership             UserMembership @relation(fields: [userMembershipId], references: [id], onDelete: Restrict)
+  status                     BookingStatus @default(CONFIRMED)
+  academyWeekStartUtc        DateTime      @map("academy_week_start_utc") @db.Timestamptz(6)
+  bookedAtUtc                DateTime      @default(now()) @map("booked_at_utc") @db.Timestamptz(6)
+  cancelledAtUtc             DateTime?     @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancelledByUserId          String?       @map("cancelled_by_user_id") @db.Uuid
+  cancelledBy                User?         @relation("BookingCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  cancellationReason         String?       @map("cancellation_reason") @db.Text
+  // Snapshot of weekly limit counting policy at booking/transition time (BR-004 TBD)
+  isCountedTowardWeeklyLimit Boolean       @default(true) @map("is_counted_toward_weekly_limit")
+  createdAtUtc               DateTime      @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc               DateTime      @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  attendance              Attendance?
+  creditLedgerEntries     MembershipCreditLedger[]
+  liveParticipantSessions LiveParticipantSession[]
+
+  @@index([userId, academyWeekStartUtc, status])
+  @@index([sessionId, status])
+  @@index([userId, bookedAtUtc])
+  @@map("bookings")
+}
+
+model Attendance {
+  id             String           @id @default(uuid()) @db.Uuid
+  bookingId      String           @unique @map("booking_id") @db.Uuid
+  booking        Booking          @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  status         AttendanceStatus
+  source         AttendanceSource @default(INSTRUCTOR_MANUAL)
+  notes          String?          @db.Text
+  markedByUserId String?          @map("marked_by_user_id") @db.Uuid
+  markedBy       User?            @relation("AttendanceMarkedBy", fields: [markedByUserId], references: [id], onDelete: SetNull)
+  markedAtUtc    DateTime         @default(now()) @map("marked_at_utc") @db.Timestamptz(6)
+  updatedAtUtc   DateTime         @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  @@map("attendances")
+}
+
+// ============================================================================
+// Payments Foundation (Strictly Separate from Bookings — Razorpay logic Phase 4)
+// ============================================================================
+
+model PaymentOrder {
+  id              String             @id @default(uuid()) @db.Uuid
+  userId          String             @map("user_id") @db.Uuid
+  user            User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  planId          String             @map("plan_id") @db.Uuid
+  plan            MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  razorpayOrderId String             @unique @map("razorpay_order_id") @db.VarChar(128)
+  amountMinor     Int                @map("amount_minor")
+  currency        String             @default("INR") @db.Char(3)
+  status          PaymentOrderStatus @default(CREATED)
+  idempotencyKey  String             @unique @map("idempotency_key") @db.VarChar(128)
+  receipt         String             @unique @db.VarChar(64)
+  createdAtUtc    DateTime           @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc    DateTime           @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  transactions        PaymentTransaction[]
+  webhookEvents       PaymentWebhookEvent[]
+  refunds             Refund[]
+  activatedMembership UserMembership?       @relation("MembershipSourcePayment")
+
+  @@index([userId, status])
+  @@map("payment_orders")
+}
+
+model PaymentTransaction {
+  id                String       @id @default(uuid()) @db.Uuid
+  paymentOrderId    String       @map("payment_order_id") @db.Uuid
+  paymentOrder      PaymentOrder @relation(fields: [paymentOrderId], references: [id], onDelete: Restrict)
+  razorpayPaymentId String       @unique @map("razorpay_payment_id") @db.VarChar(128)
+  amountMinor       Int          @map("amount_minor")
+  currency          String       @default("INR") @db.Char(3)
+  method            String?      @db.VarChar(64)
+  status            String       @db.VarChar(64)
+  errorCode         String?      @map("error_code") @db.VarChar(128)
+  errorDescription  String?      @map("error_description") @db.Text
+  capturedAtUtc     DateTime?    @map("captured_at_utc") @db.Timestamptz(6)
+  createdAtUtc      DateTime     @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([paymentOrderId])
+  @@map("payment_transactions")
+}
+
+model PaymentWebhookEvent {
+  id                String                  @id @default(uuid()) @db.Uuid
+  providerEventId   String                  @unique @map("provider_event_id") @db.VarChar(128)
+  eventType         String                  @map("event_type") @db.VarChar(128)
+  signatureVerified Boolean                 @map("signature_verified")
+  payloadJson       Json                    @map("payload_json") @db.JsonB
+  processingStatus  WebhookProcessingStatus @default(RECEIVED) @map("processing_status")
+  paymentOrderId    String?                 @map("payment_order_id") @db.Uuid
+  paymentOrder      PaymentOrder?           @relation(fields: [paymentOrderId], references: [id], onDelete: Restrict)
+  errorMessage      String?                 @map("error_message") @db.Text
+  receivedAtUtc     DateTime                @default(now()) @map("received_at_utc") @db.Timestamptz(6)
+  processedAtUtc    DateTime?               @map("processed_at_utc") @db.Timestamptz(6)
+
+  @@index([processingStatus, receivedAtUtc])
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id                String       @id @default(uuid()) @db.Uuid
+  paymentOrderId    String       @map("payment_order_id") @db.Uuid
+  paymentOrder      PaymentOrder @relation(fields: [paymentOrderId], references: [id], onDelete: Restrict)
+  razorpayRefundId  String?      @unique @map("razorpay_refund_id") @db.VarChar(128)
+  amountMinor       Int          @map("amount_minor")
+  currency          String       @default("INR") @db.Char(3)
+  status            RefundStatus @default(REQUESTED)
+  reason            String       @db.Text
+  requestedByUserId String       @map("requested_by_user_id") @db.Uuid
+  requestedBy       User         @relation("RefundRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  createdAtUtc      DateTime     @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc      DateTime     @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  @@index([paymentOrderId])
+  @@map("refunds")
+}
+
+// ============================================================================
+// Supporting Infrastructure Tables
+// ============================================================================
+
+model IdempotencyKey {
+  id               String   @id @default(uuid()) @db.Uuid
+  scope            String   @db.VarChar(64)
+  key              String   @db.VarChar(128)
+  userId           String   @map("user_id") @db.Uuid
+  user             User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  requestHash      String   @map("request_hash") @db.VarChar(128)
+  responseStatus   Int      @map("response_status")
+  responseBodyJson Json     @map("response_body_json") @db.JsonB
+  expiresAtUtc     DateTime @map("expires_at_utc") @db.Timestamptz(6)
+  createdAtUtc     DateTime @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@unique([scope, key, userId])
+  @@index([expiresAtUtc])
+  @@map("idempotency_keys")
+}
+
+model NotificationLog {
+  id           String              @id @default(uuid()) @db.Uuid
+  userId       String              @map("user_id") @db.Uuid
+  user         User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  channel      NotificationChannel @default(FCM)
+  templateKey  String              @map("template_key") @db.VarChar(100)
+  status       NotificationStatus  @default(QUEUED)
+  errorMessage String?             @map("error_message") @db.Text
+  sentAtUtc    DateTime?           @map("sent_at_utc") @db.Timestamptz(6)
+  createdAtUtc DateTime            @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([userId, createdAtUtc])
+  @@index([status])
+  @@map("notification_logs")
+}
+
+model StorageObject {
+  id           String            @id @default(uuid()) @db.Uuid
+  bucket       String            @db.VarChar(128)
+  objectKey    String            @unique @map("object_key") @db.VarChar(512)
+  contentType  String            @map("content_type") @db.VarChar(128)
+  sizeBytes    BigInt            @map("size_bytes")
+  visibility   StorageVisibility @default(PRIVATE)
+  ownerUserId  String            @map("owner_user_id") @db.Uuid
+  owner        User              @relation("StorageOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  sessionId    String?           @map("session_id") @db.Uuid
+  session      ClassSession?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  recording    ClassRecording?
+  createdAtUtc DateTime          @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([sessionId])
+  @@index([ownerUserId])
+  @@map("storage_objects")
+}
+
+model AuditEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actor        User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorRole    String   @map("actor_role") @db.VarChar(32)
+  action       String   @db.VarChar(128)
+  entityType   String   @map("entity_type") @db.VarChar(80)
+  entityId     String?  @map("entity_id") @db.VarChar(128)
+  metadataJson Json     @map("metadata_json") @db.JsonB
+  requestId    String?  @map("request_id") @db.VarChar(128)
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  createdAtUtc DateTime @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAtUtc])
+  @@index([createdAtUtc])
+  @@map("audit_events")
+}
+
+model Announcement {
+  id              String               @id @default(uuid()) @db.Uuid
+  title           String               @db.VarChar(200)
+  body            String               @db.Text
+  audience        AnnouncementAudience @default(ALL_CUSTOMERS)
+  status          AnnouncementStatus   @default(DRAFT)
+  scheduledForUtc DateTime?            @map("scheduled_for_utc") @db.Timestamptz(6)
+  publishedAtUtc  DateTime?            @map("published_at_utc") @db.Timestamptz(6)
+  unpublishedAtUtc DateTime?           @map("unpublished_at_utc") @db.Timestamptz(6)
+  queuedNotificationsCount Int         @default(0) @map("queued_notifications_count")
+  createdByUserId String               @map("created_by_user_id") @db.Uuid
+  createdBy       User                 @relation("AnnouncementCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAtUtc    DateTime             @default(now()) @map("created_at_utc") @db.Timestamptz(6)
+  updatedAtUtc    DateTime             @updatedAt @map("updated_at_utc") @db.Timestamptz(6)
+
+  @@index([status, createdAtUtc])
+  @@index([scheduledForUtc])
+  @@map("announcements")
+}

@@ -4,15 +4,23 @@
   "private": true,
   "description": "GVYA (Guinness Vijay Yoga Academy) commercial yoga academy platform monorepo",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "services/api"
   ],
   "engines": {
     "node": ">=22.0.0",
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "infra:up": "docker compose -f infrastructure/docker-compose.yml up -d",
-    "infra:down": "docker compose -f infrastructure/docker-compose.yml down",
-    "infra:logs": "docker compose -f infrastructure/docker-compose.yml logs -f"
+    "infra:up": "docker compose --env-file .env -f infrastructure/docker-compose.yml up -d",
+    "infra:down": "docker compose --env-file .env -f infrastructure/docker-compose.yml down",
+    "infra:logs": "docker compose --env-file .env -f infrastructure/docker-compose.yml logs -f",
+    "api:dev": "npm --workspace=@gvya/api run start:dev",
+    "api:build": "npm --workspace=@gvya/api run build",
+    "api:lint": "npm --workspace=@gvya/api run lint",
+    "api:test": "npm --workspace=@gvya/api run test",
+    "api:test:int": "npm --workspace=@gvya/api run test:int",
+    "api:prisma:generate": "npm --workspace=@gvya/api run prisma:generate",
+    "api:prisma:migrate": "npm --workspace=@gvya/api run prisma:migrate:deploy"
   }
 }
